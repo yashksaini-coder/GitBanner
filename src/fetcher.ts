@@ -1,4 +1,4 @@
-import { graphql } from "@octokit/graphql";
+import { graphql, GraphqlResponseError } from "@octokit/graphql";
 import type {
   DataNeed,
   DateWindow,
@@ -21,16 +21,16 @@ interface FetchOptions {
   includePrivate?: boolean;
 }
 
-type GqlClient = typeof graphql;
+type GqlClient = <T>(query: string, vars?: Record<string, unknown>) => Promise<T>;
 
 /** GitHub caps a single PR page at 100; 20 pages is 2000 merged PRs. */
 const PR_PAGE_SIZE = 100;
 const PR_MAX_PAGES = 20;
 
 export async function fetchAll(opts: FetchOptions): Promise<RawData> {
-  const client = graphql.defaults({
-    headers: { authorization: `token ${opts.token}` },
-  });
+  const client = tolerant(
+    graphql.defaults({ headers: { authorization: `token ${opts.token}` } }),
+  );
   const { needs, username } = opts;
 
   const window = opts.window ?? null;
@@ -78,6 +78,30 @@ export async function fetchAll(opts: FetchOptions): Promise<RawData> {
     weeklyCommits: pulse.weeks,
     pulseRepoCount: pulse.repoCount,
     window,
+  };
+}
+
+/**
+ * GitHub answers a query that touches an org the token may not read (classic
+ * PAT banned, SAML not authorised, IP allow-list) with partial data plus
+ * errors, and the forbidden nodes nulled out. octokit throws on any error, so
+ * one such org used to fail the whole run. Keep the partial data, warn once
+ * per message, and let the callers skip the null nodes.
+ */
+export function tolerant(base: GqlClient): GqlClient {
+  const seen = new Set<string>();
+  return async <T>(query: string, vars?: Record<string, unknown>) => {
+    try {
+      return await base<T>(query, vars);
+    } catch (err) {
+      if (!(err instanceof GraphqlResponseError) || !err.data) throw err;
+      for (const e of err.errors ?? []) {
+        if (seen.has(e.message)) continue;
+        seen.add(e.message);
+        console.warn(`GitBanner: skipped data the token cannot read: ${e.message}`);
+      }
+      return err.data as T;
+    }
   };
 }
 
@@ -212,19 +236,20 @@ async function fetchMergedPrs(
       user: {
         pullRequests: {
           pageInfo: { hasNextPage: boolean; endCursor: string | null };
-          nodes: MergedPrNode[];
+          nodes: Array<MergedPrNode | null>;
         };
       };
     }>(MERGED_PR_QUERY, { login, cursor, pageSize: PR_PAGE_SIZE })) as {
       user: {
         pullRequests: {
           pageInfo: { hasNextPage: boolean; endCursor: string | null };
-          nodes: MergedPrNode[];
+          nodes: Array<MergedPrNode | null>;
         };
       };
     };
 
     for (const node of data.user.pullRequests.nodes) {
+      if (!node?.repository) continue; // nulled by a partial-data error
       out.push({
         mergedAt: node.mergedAt,
         repo: {
@@ -348,7 +373,9 @@ async function fetchReviewYears(
       commits: node.totalCommitContributions,
       totalContributions: node.contributionCalendar.totalContributions,
       prsOpened: node.totalPullRequestContributions,
-      byRepo: node.pullRequestReviewContributionsByRepository.map((e) => ({
+      byRepo: node.pullRequestReviewContributionsByRepository
+        .filter((e) => e?.repository)
+        .map((e) => ({
         nameWithOwner: e.repository.nameWithOwner,
         owner: e.repository.owner.login,
         stars: e.repository.stargazerCount,
