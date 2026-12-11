@@ -5,6 +5,25 @@ All notable changes to GitBanner will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-11
+
+### Fixed
+
+- **An org that blocks the token no longer fails the run.** GitHub answers a
+  query touching such an org (classic PAT banned, SAML not authorised) with
+  partial data plus errors; the action threw on any error, so every scheduled
+  refresh failed. It now warns once per error, skips the unreadable repos and
+  renders the rest. Use a fine-grained PAT to include those repos.
+- **Review counts survive a blocked repo.** Each year's review totals and
+  per-repo list are now separate root fields, so a forbidden repo costs only
+  that year's per-repo list instead of nulling the whole user (and every
+  year's counts) through GraphQL null propagation.
+
+### Changed
+
+- README restructured: setup, inputs, tiles, troubleshooting, then local
+  development; stale entries removed and the org-block warning documented.
+
 ## [1.3.0] - 2026-08-12
 
 ### Added

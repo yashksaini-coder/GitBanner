@@ -31,7 +31,7 @@ resolved) rather than stars on your own work.
          contents: write
        steps:
          - uses: actions/checkout@v4
-         - uses: yashksaini-coder/GitBanner@v1.3.0
+         - uses: yashksaini-coder/GitBanner@v1.3.1
            with:
              github-token: ${{ secrets.GITBANNER_PAT }}
    ```
@@ -44,7 +44,7 @@ resolved) rather than stars on your own work.
 
 The action only commits when your numbers change, so quiet days cost nothing.
 
-**Versions:** `@v1.3.0` pins a release, `@v1` tracks the latest v1 release, and
+**Versions:** `@v1.3.1` pins a release, `@v1` tracks the latest v1 release, and
 `@<full-sha>` is fully immutable (SHAs are on the
 [releases page](https://github.com/yashksaini-coder/GitBanner/releases)).
 
@@ -89,7 +89,7 @@ unknown tile name is an error, so a typo can't silently drop a tile.
 
 ```yaml
 # External contributions only: skips repo pagination entirely.
-- uses: yashksaini-coder/GitBanner@v1.3.0
+- uses: yashksaini-coder/GitBanner@v1.3.1
   with:
     github-token: ${{ secrets.GITBANNER_PAT }}
     tiles: activity,reviews
@@ -100,7 +100,7 @@ unknown tile name is an error, so a typo can't silently drop a tile.
 `since` / `until` turn the all-time card into a weekly or monthly one:
 
 ```yaml
-- uses: yashksaini-coder/GitBanner@v1.3.0
+- uses: yashksaini-coder/GitBanner@v1.3.1
   with:
     github-token: ${{ secrets.GITBANNER_PAT }}
     since: 2026-07-01
