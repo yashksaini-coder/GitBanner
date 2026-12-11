@@ -309,22 +309,30 @@ function yearWindows(createdAt: string, now: Date): YearWindow[] {
 }
 
 function reviewQuery(windows: YearWindow[]): string {
+  // Every year gets two root-level aliases: totals, and the per-repo list.
+  // The list's fields are non-null, so a repo the token may not read (an org
+  // that blocks classic PATs) nulls everything up to the nearest nullable
+  // parent: the user. Split this way, that costs one year's per-repo list,
+  // not every year's review counts.
   const fields = windows
-    .map(
-      (w) => `
-      y${w.year}: contributionsCollection(from: "${w.from}", to: "${w.to}") {
+    .map((w) => {
+      const cc = `contributionsCollection(from: "${w.from}", to: "${w.to}")`;
+      return `
+      t${w.year}: user(login: $login) { ${cc} {
         contributionCalendar { totalContributions }
         totalCommitContributions
         totalPullRequestContributions
         totalPullRequestReviewContributions
+      } }
+      r${w.year}: user(login: $login) { ${cc} {
         pullRequestReviewContributionsByRepository(maxRepositories: 100) {
           repository { nameWithOwner stargazerCount owner { login } }
           contributions { totalCount }
         }
-      }`,
-    )
+      } }`;
+    })
     .join("");
-  return `query Reviews($login: String!) { user(login: $login) { ${fields} } }`;
+  return `query Reviews($login: String!) { ${fields} }`;
 }
 
 interface ReviewYearNode {
@@ -332,7 +340,7 @@ interface ReviewYearNode {
   totalCommitContributions: number;
   totalPullRequestContributions: number;
   totalPullRequestReviewContributions: number;
-  pullRequestReviewContributionsByRepository: Array<{
+  pullRequestReviewContributionsByRepository?: Array<{
     repository: {
       nameWithOwner: string;
       stargazerCount: number;
@@ -358,22 +366,23 @@ async function fetchReviewYears(
         },
       ]
     : yearWindows(createdAt, new Date());
-  const data = (await client<{ user: Record<string, ReviewYearNode> }>(
-    reviewQuery(windows),
-    { login },
-  )) as { user: Record<string, ReviewYearNode> };
+  type Aliased = Record<string, { contributionsCollection: ReviewYearNode } | null>;
+  const data = await client<Aliased>(reviewQuery(windows), { login });
 
   const out: ReviewYear[] = [];
   for (const w of windows) {
-    const node = data.user[`y${w.year}`];
+    const node = data[`t${w.year}`]?.contributionsCollection;
     if (!node) continue;
+    const repos =
+      data[`r${w.year}`]?.contributionsCollection
+        .pullRequestReviewContributionsByRepository ?? [];
     out.push({
       year: w.year,
       reviews: node.totalPullRequestReviewContributions,
       commits: node.totalCommitContributions,
       totalContributions: node.contributionCalendar.totalContributions,
       prsOpened: node.totalPullRequestContributions,
-      byRepo: node.pullRequestReviewContributionsByRepository
+      byRepo: repos
         .filter((e) => e?.repository)
         .map((e) => ({
         nameWithOwner: e.repository.nameWithOwner,
